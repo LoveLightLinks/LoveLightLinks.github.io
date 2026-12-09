@@ -512,13 +512,120 @@ function shuffleArray(array) {
     }
 }
 
-let mediaManifest = {};
 
-function getModelImages(model) {
-    const files = mediaManifest[model.ID] || [];
-    const folder = "images/models/" + encodeURIComponent(model.ID) + "/";
-    return files.map(file => folder + encodeURIComponent(file));
+const imageCache = new Map();
+
+function convertDirectImageURL(value) {
+    let url = String(value || "").trim();
+
+    const github = url.match(
+        /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/blob\/([^/]+)\/(.+)$/i
+    );
+
+    if (github) {
+        return `https://raw.githubusercontent.com/${github[1]}/${github[2]}/${github[3]}/${github[4]}`;
+    }
+
+    return url;
 }
+
+function getGitHubFolderAPI(folderURL) {
+    try {
+        const url = new URL(String(folderURL || "").trim());
+
+        let owner, repo, branch, path;
+
+        if (url.hostname === "lovelightlinks.github.io") {
+            owner = "LoveLightLinks";
+            repo = "LoveLightLinks.github.io";
+            branch = "main";
+            path = url.pathname.replace(/^\/+|\/+$/g, "");
+        } else if (url.hostname === "github.com") {
+            const parts = url.pathname.split("/").filter(Boolean);
+            const treeIndex = parts.indexOf("tree");
+
+            if (parts.length < 5 || treeIndex !== 2) return null;
+
+            owner = parts[0];
+            repo = parts[1];
+            branch = parts[3];
+            path = parts.slice(4).join("/");
+        } else {
+            return null;
+        }
+
+        if (!path) return null;
+
+        const encodedPath = path.split("/")
+            .map(part => encodeURIComponent(part))
+            .join("/");
+
+        return `https://api.github.com/repos/${owner}/${repo}/contents/${encodedPath}?ref=${encodeURIComponent(branch)}`;
+    } catch (_) {
+        return null;
+    }
+}
+async function getModelImages(model) {
+    const cacheKey = String(model.ID || "");
+
+    if (imageCache.has(cacheKey)) {
+        return imageCache.get(cacheKey);
+    }
+
+    const task = (async () => {
+        const images = [];
+
+        // Media: discover images in a GitHub folder.
+        const apiURL = getGitHubFolderAPI(model.Media);
+
+        if (apiURL) {
+            try {
+                const response = await fetch(apiURL);
+
+                if (response.ok) {
+                    const files = await response.json();
+
+                    files.forEach(file => {
+                        if (
+                            file.type === "file" &&
+                            /\.(jpg|jpeg|png|webp|gif)$/i.test(file.name) &&
+                            file.download_url
+                        ) {
+                            images.push(file.download_url);
+                        }
+                    });
+                }
+            } catch (error) {
+                console.warn("Folder images unavailable:", model.ID, error);
+            }
+        }
+
+        // Media2: direct image URLs, one per line.
+        String(model.Media2 || "")
+            .split(String.fromCharCode(10))
+            .map(line => line.trim())
+            .filter(Boolean)
+            .map(convertDirectImageURL)
+            .forEach(url => {
+                try {
+                    const parsed = new URL(url);
+
+                    if (
+                        ["https:", "http:"].includes(parsed.protocol) &&
+                        /\.(jpg|jpeg|png|webp|gif)(?:$|[?#])/i.test(parsed.href)
+                    ) {
+                        images.push(parsed.href);
+                    }
+                } catch (_) {}
+            });
+
+        return [...new Set(images)];
+    })();
+
+    imageCache.set(cacheKey, task);
+    return task;
+}
+
 
 
 function showNoImage(img) {
@@ -547,7 +654,8 @@ function showNoImage(img) {
     img.insertAdjacentElement("afterend", placeholder);
 }
 
-function loadPage() {
+
+async function loadPage() {
     const grid = document.getElementById("modelGrid");
 
     if (pageIndex === 0) {
@@ -558,21 +666,26 @@ function loadPage() {
     const start = pageIndex === 0 ? 0 : firstLoadCount + (pageIndex - 1) * nextLoadCount;
     const end = start + count;
 
-    visibleModels.slice(start, end).forEach(model => {
-        const images = getModelImages(model);
+    const cards = await Promise.all(
+        visibleModels.slice(start, end).map(async model => {
+            const images = await getModelImages(model);
+            const card = document.createElement("div");
+            card.className = "card";
 
-        const card = document.createElement("div");
-        card.className = "card";
+            card.innerHTML = `
+                ${images.length
+                    ? `<img src="${images[0]}" loading="lazy" onerror="showNoImage(this)">`
+                    : `<div class="no-image">No Image Available</div>`
+                }
+                <h3>${model.Nickname || model.ID || "Model"}</h3>
+            `;
 
-        card.innerHTML = `
-            <img src="${images[0]}" loading="lazy"
-                 onerror="showNoImage(this)">
-            <h3>${model.Nickname || model.ID || "Model"}</h3>
-        `;
+            card.onclick = () => loadProfile(model);
+            return card;
+        })
+    );
 
-        card.onclick = () => loadProfile(model);
-        grid.appendChild(card);
-    });
+    cards.forEach(card => grid.appendChild(card));
 
     if (end >= visibleModels.length) {
         document.getElementById("loadMoreBtn").textContent = "Show More";
@@ -586,9 +699,9 @@ function loadMore() {
     loadPage();
 }
 
-function loadProfile(model) {
+async function loadProfile(model) {
     const profile = document.getElementById("profileSection");
-    const media = getModelImages(model);
+    const media = await getModelImages(model);
 
     const imageFiles = media.filter(file =>
         /\.(jpg|jpeg|png|webp|gif)$/i.test(file)
@@ -848,27 +961,7 @@ function loadModelsFromSheet() {
     document.body.appendChild(script);
 }
 
-fetch("media-manifest.json")
-    .then(response => {
-        if (!response.ok) {
-            throw new Error("Media manifest HTTP " + response.status);
-        }
-        return response.json();
-    })
-    .then(data => {
-        mediaManifest = data;
-
-        if (models.length) {
-            pageIndex = 0;
-            loadPage();
-        }
-    })
-    .catch(error => {
-        console.error("Media manifest failed:", error);
-    })
-    .finally(() => {
-        loadModelsFromSheet();
-    });
+loadModelsFromSheet();
 
 function modelHubCallback(response) {
     if (response.status !== "ok") {
@@ -889,7 +982,8 @@ function modelHubCallback(response) {
             Link3: c[6]?.v || "",
             Link4: c[7]?.v || "",
             Link5: c[8]?.v || "",
-            Media: c[9]?.v || ""
+            Media: c[9]?.v || "",
+            Media2: c[10]?.v || ""
         };
     }).filter(model => model.ID);
 
