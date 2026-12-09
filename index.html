@@ -331,6 +331,149 @@ h1 {
     text-decoration: none;
 }
 
+/* UNIVERSAL DISCOVERY SEARCH */
+.universal-search {
+    width: calc(100% - 40px);
+    max-width: 560px;
+    box-sizing: border-box;
+    margin: 28px auto 35px;
+    padding: 24px 18px;
+    border: 1px solid transparent;
+    border-radius: 22px;
+    background:
+        linear-gradient(145deg,#170b24,#101426) padding-box,
+        linear-gradient(135deg,#ff00cc,#00ccff,#8a2be2) border-box;
+    box-shadow: 0 0 24px rgba(255,0,204,.22),
+                0 0 28px rgba(0,204,255,.12);
+}
+
+.universal-search .search-icon {
+    font-size: 28px;
+    color: #ff66df;
+    text-shadow: 0 0 15px #ff00cc;
+}
+
+.universal-search h2 {
+    margin: 7px 0;
+    font-size: 23px;
+    color: #fff;
+}
+
+.universal-search > p {
+    margin: 0 0 19px;
+    color: #cbbbd5;
+    font-size: 13px;
+    line-height: 1.5;
+}
+
+.universal-search-input {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 4px 12px;
+    border: 1px solid rgba(255,255,255,.18);
+    border-radius: 30px;
+    background: #090711;
+    box-shadow: inset 0 0 12px rgba(0,204,255,.10),
+                0 0 15px rgba(255,0,204,.18);
+}
+
+.universal-search-input > span {
+    color: #ff66df;
+    font-size: 25px;
+}
+
+.universal-search-input input {
+    width: 100%;
+    min-width: 0;
+    padding: 13px 0;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: #fff;
+    font-size: 14px;
+}
+
+.universal-search-input input::placeholder {
+    color: #92869d;
+}
+
+.universal-search-input button {
+    display: none;
+    flex-shrink: 0;
+    border: 0;
+    background: transparent;
+    color: #aaa;
+    font-size: 17px;
+    cursor: pointer;
+}
+
+.search-hint {
+    margin-top: 12px;
+    color: #aaa0b5;
+    font-size: 11px;
+}
+
+.universal-search-results {
+    display: none;
+    margin-top: 18px;
+    text-align: left;
+}
+
+.search-result-group {
+    margin-top: 15px;
+}
+
+.search-result-heading {
+    margin: 0 0 9px;
+    color: #fff;
+    font-size: 15px;
+}
+
+.search-result-item {
+    display: block;
+    margin: 7px 0;
+    padding: 12px 14px;
+    border: 1px solid rgba(255,255,255,.10);
+    border-radius: 12px;
+    background: rgba(255,255,255,.055);
+    color: #fff;
+    text-decoration: none;
+    transition: .2s;
+}
+
+.search-result-item:hover {
+    border-color: #ff00cc;
+    background: rgba(255,0,204,.10);
+    box-shadow: 0 0 12px rgba(255,0,204,.18);
+}
+
+.search-result-type {
+    display: block;
+    margin-top: 5px;
+    color: #55dfff;
+    font-size: 11px;
+}
+
+.search-empty {
+    padding: 15px 5px;
+    color: #cbbbd5;
+    font-size: 13px;
+    text-align: center;
+}
+
+@media (max-width: 380px) {
+    .universal-search {
+        padding: 20px 13px;
+    }
+    .universal-search h2 {
+        font-size: 21px;
+    }
+    .universal-search-input input {
+        font-size: 12px;
+    }
+}
+/* END UNIVERSAL DISCOVERY SEARCH */
 </style>
 
 <style>
@@ -364,6 +507,30 @@ h1 {
         <a href="https://t.me/lovelightlinks" target="_blank">Telegram</a>
     </div>
 </div>
+
+<!-- UNIVERSAL DISCOVERY SEARCH -->
+<div class="universal-search">
+    <div class="search-icon">✦</div>
+    <h2>Discover Love Light</h2>
+    <p>Explore models and trending content in one place.</p>
+
+    <div class="universal-search-input">
+        <span>⌕</span>
+        <input
+            type="search"
+            id="universalSearchInput"
+            placeholder="Search ID, nickname, tags or trending topics..."
+            autocomplete="off"
+            aria-label="Search models and trending content"
+        >
+        <button type="button" id="clearUniversalSearch" aria-label="Clear search">✕</button>
+    </div>
+
+    <div class="search-hint">🔎 Search across Models and Trending Buzz</div>
+
+    <div id="universalSearchResults" class="universal-search-results" aria-live="polite"></div>
+</div>
+<!-- END UNIVERSAL DISCOVERY SEARCH -->
 
 <div style="max-width:600px;margin:35px auto;padding:10px 20px;">
 
@@ -433,6 +600,9 @@ h1 {
     const sheet = "https://docs.google.com/spreadsheets/d/1CAkjWcpnt3Inb887WthMt6Y6M02Lbe-1Kz1w2l_t14Q/gviz/tq";
     const modelsBox = document.getElementById("homeModelsPreview");
     const buzzBox = document.getElementById("homeBuzzPreview");
+    let searchModels = [];
+    let searchBuzz = [];
+    let searchManifest = {};
 
     const esc = v => String(v || "").replace(/[&<>"']/g, c =>
         ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
@@ -473,12 +643,147 @@ h1 {
             encodeURIComponent(files[0]);
     }
 
-    async function init() {
+
+    let searchModelsLoaded = false;
+    let searchBuzzLoaded = false;
+
+    function renderUniversalSearch() {
+        const input = document.getElementById("universalSearchInput");
+        const results = document.getElementById("universalSearchResults");
+        const clearButton = document.getElementById("clearUniversalSearch");
+        if (!input || !results || !clearButton) return;
+
+        const query = input.value.trim().toLowerCase();
+        clearButton.style.display = query ? "block" : "none";
+        results.style.display = query ? "block" : "none";
+
+        if (!query) {
+            results.innerHTML = "";
+            return;
+        }
+
+        if (!searchModelsLoaded || !searchBuzzLoaded) {
+            results.innerHTML = '<div class="search-empty">Loading search data...</div>';
+            return;
+        }
+
+        const matches = [];
+
+        function score(values, exactValues) {
+            const fields = values.map(v => String(v || "").toLowerCase());
+            const exact = exactValues.map(v => String(v || "").toLowerCase());
+
+            if (exact.includes(query)) return 100;
+            if (exact.some(v => v.startsWith(query))) return 85;
+            if (exact.some(v => v.includes(query))) return 70;
+            if (fields.some(v => v.includes(query))) return 45;
+            return 0;
+        }
+
+        searchModels.forEach(model => {
+            const rank = score(
+                [model.ID, model.Nickname, model.Tags, model.Details],
+                [model.ID, model.Nickname]
+            );
+            if (rank) {
+                const files = searchManifest[model.ID] || [];
+                matches.push({
+                    type: "Model",
+                    title: model.Nickname || model.ID,
+                    subtitle: "Model ID: " + model.ID + (model.Tags ? " · " + model.Tags : ""),
+                    image: files.length ? modelImage(model.ID, files) : "",
+                    url: "model-hub.html#model-" + encodeURIComponent(model.ID),
+                    rank
+                });
+            }
+        });
+
+        searchBuzz.forEach(post => {
+            const rank = score(
+                [post.ID, post.Title, post.Category, post.ShortDescription, post.FullContent],
+                [post.ID, post.Title]
+            );
+            if (rank) {
+                let image = "";
+                const media = String(post.Media || "").trim();
+                const folderMatch = media.match(/\/images\/models\/([^/]+)\/?$/);
+
+                if (folderMatch) {
+                    let modelId = folderMatch[1];
+                    try { modelId = decodeURIComponent(modelId); } catch (_) {}
+                    const files = searchManifest[modelId] || [];
+                    if (files.length) image = modelImage(modelId, files);
+                } else if (/^(https?:\/\/|\/|images\/)/i.test(media)) {
+                    image = media;
+                }
+
+                matches.push({
+                    type: "Trending Buzz",
+                    title: post.Title,
+                    subtitle: post.Category || post.ShortDescription || "Trending Buzz",
+                    image,
+                    url: "viral-hub.html#" + encodeURIComponent(post.ID),
+                    rank
+                });
+            }
+        });
+
+        matches.sort((a, b) => b.rank - a.rank);
+        const chosen = matches.slice(0, 8);
+
+        if (!chosen.length) {
+            results.innerHTML = '<div class="search-empty">No results found. Try another ID, nickname or keyword.</div>';
+            return;
+        }
+
+        results.innerHTML = chosen.map(item => `
+            <a href="${esc(item.url)}"
+               class="search-result-item"
+               style="display:flex;align-items:center;gap:12px;padding:10px;text-decoration:none;color:white;">
+                ${item.image
+                    ? `<img src="${esc(item.image)}" alt="" loading="lazy"
+                         style="width:64px;height:64px;flex:0 0 64px;object-fit:cover;border-radius:9px;background:#171222;">`
+                    : `<div style="width:64px;height:64px;flex:0 0 64px;display:grid;place-items:center;border-radius:9px;background:#241532;font-size:24px;">${item.type === "Model" ? "❤️" : "🔥"}</div>`
+                }
+                <span style="min-width:0;flex:1;">
+                    <strong style="display:block;overflow-wrap:anywhere;">${esc(item.title)}</strong>
+                    <small style="display:block;color:#c9b8d8;margin-top:4px;overflow-wrap:anywhere;">${esc(item.subtitle)}</small>
+                    <small style="display:inline-block;color:#ff75d5;margin-top:5px;">${esc(item.type)}</small>
+                </span>
+                <span style="color:#c9b8d8;">›</span>
+            </a>
+        `).join("");
+    }
+
+    document.getElementById("universalSearchInput")
+        ?.addEventListener("input", renderUniversalSearch);
+
+    document.getElementById("clearUniversalSearch")
+        ?.addEventListener("click", () => {
+            const input = document.getElementById("universalSearchInput");
+            input.value = "";
+            renderUniversalSearch();
+            input.focus();
+        });
+
+        async function init() {
         const manifest = await getManifest();
+        searchManifest = manifest;
 
         getSheet("Models", "Models").then(data => {
             if (!data || data.status !== "ok") throw Error();
             const rows = data.table.rows.slice(1);
+            searchModels = rows.map(row => {
+                const c = row.c || [];
+                return {
+                    Nickname: c[0]?.v || "",
+                    Details: c[1]?.v || "",
+                    Tags: c[2]?.v || "",
+                    ID: String(c[3]?.v || "")
+                };
+            }).filter(model => model.ID);
+            searchModelsLoaded = true;
+            renderUniversalSearch();
             const list = rows.map(row => {
                 const c = row.c || [];
                 return {name:c[0]?.v || c[3]?.v || "Model", id:String(c[3]?.v || "")};
@@ -497,11 +802,27 @@ h1 {
                     <div style="font-size:12px;margin-top:5px;overflow-wrap:anywhere;">${esc(m.name)}</div>
                 </a>`).join("");
         }).catch(() => {
+            searchModelsLoaded = true;
+            renderUniversalSearch();
             modelsBox.innerHTML = '<p style="grid-column:1/-1;font-size:13px;">Model previews are temporarily unavailable.</p>';
         });
 
         getSheet("Buzz", "Buzz").then(data => {
             if (!data || !data.table || !data.table.rows) throw Error();
+
+            searchBuzz = data.table.rows.slice(1).map(row => {
+                const c = row.c || [];
+                return {
+                    Title: c[0]?.v || "",
+                    Category: c[1]?.v || "",
+                    ShortDescription: c[2]?.v || "",
+                    FullContent: c[3]?.v || "",
+                    Media: String(c[4]?.v || ""),
+                    ID: String(c[6]?.v || "")
+                };
+            }).filter(post => post.Title && post.ID);
+            searchBuzzLoaded = true;
+            renderUniversalSearch();
 
             const posts = data.table.rows.slice(1).map(row => {
                 const c = row.c || [];
@@ -539,6 +860,8 @@ h1 {
                     <div style="font-size:12px;text-align:left;margin-top:5px;overflow-wrap:anywhere;">${esc(p.title)}</div>
                 </a>`).join("");
         }).catch(() => {
+            searchBuzzLoaded = true;
+            renderUniversalSearch();
             buzzBox.textContent = "Trending previews are temporarily unavailable.";
         });
     }
